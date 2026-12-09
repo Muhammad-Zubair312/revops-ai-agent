@@ -1,0 +1,619 @@
+{
+  "name": "Lead Intake to CRM",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        304
+      ],
+      "webhookId": "lead-intake",
+      "id": "26a8aa25-b2df-4b92-8203-2fa8b4574e92",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GL58L4gzI94F3oEn",
+          "name": "Lead Intake Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || $input.first().json;\nconst name = String(b.name || '').trim();\nconst email = String(b.email || '').trim().toLowerCase();\nconst phone = String(b.phone || '').replace(/[^0-9+]/g, '');\nconst company = String(b.company || '').trim();\nconst message = String(b.message || '').trim();\nconst source = String(b.source || 'website').trim();\nconst emailOk = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\nconst errors = [];\nif (name.length < 2) errors.push('name is required');\nif (!emailOk && phone.length < 7) errors.push('a valid email or phone is required');\nreturn [{ json: { valid: errors.length === 0, errors, name, email: emailOk ? email : '', phone, company, message, source, received_at: Date.now() } }];"
+      },
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        304
+      ],
+      "id": "3f318131-2d49-48be-8b49-267c86941f23"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Is Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        304
+      ],
+      "id": "743eb66b-3e16-4f25-91a4-f9b8020455a9"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'error', errors: $json.errors } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "name": "Respond 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        528
+      ],
+      "id": "e60d5e77-1427-4258-80f1-381197e1367d"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'openai/gpt-oss-20b',\n  temperature: 0.2,\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: 'You are a B2B lead qualification assistant. Reply ONLY with a JSON object: {\"score\": number 0-100, \"category\": \"hot\" or \"warm\" or \"cold\", \"summary\": \"one sentence\", \"next_step\": \"one short action for sales\"}. Hot = clear need, budget or timeline. Warm = interested but vague. Cold = spam, irrelevant or no intent.' },\n    { role: 'user', content: 'Name: ' + $json.name + '\\nPhone: ' + $json.phone + '\\nCompany: ' + $json.company + '\\nSource: ' + $json.source + '\\nMessage: ' + $json.message }\n  ]\n}) }}",
+        "options": {}
+      },
+      "name": "Score Lead (Groq)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "options": {
+        "timeout": 20000
+      },
+      "id": "48cfb3a7-01cd-4a66-bf96-c9ed6591c12d",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "EGsIMttuFNY7TERR",
+          "name": "Groq API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Validate Input').first().json;\nlet out = { score: 0, category: 'warm', summary: 'Model output could not be parsed', next_step: 'Review manually', needs_human: true };\ntry {\n  const raw = $input.first().json?.choices?.[0]?.message?.content;\n  const text = typeof raw === 'string' ? raw : JSON.stringify(raw || {});\n  const p = JSON.parse(text);\n  const cat = ['hot', 'warm', 'cold'].includes(String(p.category || '').toLowerCase()) ? String(p.category).toLowerCase() : 'warm';\n  const score = Number(p.score);\n  out = {\n    score: Number.isFinite(score) ? Math.max(0, Math.min(100, score)) : 0,\n    category: cat,\n    summary: String(p.summary || ''),\n    next_step: String(p.next_step || ''),\n    needs_human: false\n  };\n} catch (e) {}\nconst text = ((lead.message || '') + ' ' + (lead.company || '')).toLowerCase();\nif (/complaint|manager/.test(text)) out.needs_human = true;\nconst parts = String(lead.name || '').trim().split(/\\s+/).filter(Boolean);\nreturn [{ json: { ...lead, ...out, firstname: parts[0] || '', lastname: parts.slice(1).join(' ') } }];"
+      },
+      "name": "Parse Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        304
+      ],
+      "id": "07880782-ce91-41a1-9d0f-3b0f3ae5473f"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  const lead = $('Parse Score').first().json;\n  const hasEmail = !!(lead.email && String(lead.email).trim());\n  const propertyName = hasEmail ? 'email' : 'phone';\n  const value = hasEmail ? lead.email : (lead.phone || '');\n  return JSON.stringify({\n    filterGroups: [{ filters: [{ propertyName, operator: 'EQ', value }] }],\n    limit: 1\n  });\n})() }}",
+        "options": {}
+      },
+      "name": "HubSpot Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "options": {
+        "timeout": 20000
+      },
+      "id": "81d9c1bd-7982-4dac-b929-97c5fa472ae7",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "afMy1PXxcAPlqEap",
+          "name": "HubSpot Private App (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ Number($json.total || 0) }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Contact Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        304
+      ],
+      "id": "f190832e-64cb-4a23-abb0-17fe78b5792e"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.hubapi.com/crm/v3/objects/contacts/' + $json.results[0].id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { firstname: $('Parse Score').first().json.firstname, lastname: $('Parse Score').first().json.lastname, email: $('Parse Score').first().json.email || undefined, phone: $('Parse Score').first().json.phone || undefined, company: $('Parse Score').first().json.company || undefined } }) }}",
+        "options": {}
+      },
+      "name": "HubSpot Update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        176
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "options": {
+        "timeout": 20000
+      },
+      "id": "52d10047-629e-41ed-81fb-3fa00254d175",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "afMy1PXxcAPlqEap",
+          "name": "HubSpot Private App (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { firstname: $('Parse Score').first().json.firstname, lastname: $('Parse Score').first().json.lastname, email: $('Parse Score').first().json.email || undefined, phone: $('Parse Score').first().json.phone || undefined, company: $('Parse Score').first().json.company || undefined } }) }}",
+        "options": {}
+      },
+      "name": "HubSpot Create",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "options": {
+        "timeout": 20000
+      },
+      "id": "d992769d-4375-4c10-8bea-44f54802ba50",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "afMy1PXxcAPlqEap",
+          "name": "HubSpot Private App (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Parse Score').first().json;\nconst hs = $input.first().json || {};\nlet updated = false;\ntry { updated = $('HubSpot Update').isExecuted; } catch (e) { updated = false; }\nconst hsId = hs.id || hs?.properties?.hs_object_id || lead.hubspot_id || '';\nreturn [{ json: {\n  ...lead,\n  hubspot_id: hsId,\n  action: updated ? 'updated' : 'created',\n  timestamp: new Date().toISOString(),\n  latency_ms: Date.now() - Number(lead.received_at || Date.now()),\n  status: lead.needs_human ? 'needs_human' : 'ok'\n} }];"
+      },
+      "name": "Merge Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        304
+      ],
+      "id": "fe9c132e-1b96-4731-8a34-9842c9797cc5"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}\n",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "name": "Log to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "id": "c82ec13f-b382-4eff-951f-4b0d676745de",
+      "credentials": {
+        "googleApi": {
+          "id": "9YUQXDVCQSx4hqmu",
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.category }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "hot"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Is Hot?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        304
+      ],
+      "id": "93da6888-8fca-4cbd-a748-52b16466d449"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1189885114203505",
+        "recipientPhoneNumber": "={{ $env.ADMIN_WHATSAPP_NUMBER }}",
+        "textBody": "={{ String.fromCodePoint(0x1F525) + ' HOT lead: ' + $json.name + ' (' + ($json.company || $json.phone || $json.email) + ')\\nScore: ' + $json.score + '\\n' + $json.summary + '\\nNext: ' + $json.next_step + ($json.needs_human ? '\\n' + String.fromCodePoint(0x26A0, 0xFE0F) + ' Needs human review' : '') }}\n",
+        "additionalFields": {}
+      },
+      "name": "WhatsApp Hot Alert",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2640,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "id": "f74e9a48-fd72-449c-b1f7-b62ad6c97b9c",
+      "webhookId": "4fba2835-08a9-4b73-b8d4-a1dabd59374a",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "Y6gJeMb5wUKgGYER",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1189885114203505",
+        "recipientPhoneNumber": "={{ $env.ADMIN_WHATSAPP_NUMBER }}",
+        "textBody": "={{ 'New ' + $json.category + ' lead: ' + $json.name + ' (' + ($json.company || $json.phone || $json.email) + ')\\nScore: ' + $json.score + '\\n' + $json.summary + ($json.needs_human ? '\\n' + String.fromCodePoint(0x26A0, 0xFE0F) + ' Needs human review' : '') }}\n",
+        "additionalFields": {}
+      },
+      "name": "WhatsApp Lead Alert",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2640,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "id": "e0405b13-55bd-4f2a-ac19-57d7d70f16df",
+      "webhookId": "4acb2bfd-9420-4d5f-9401-7f6478ac7419",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "Y6gJeMb5wUKgGYER",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const m = $('Merge Result').first().json; return { status: 'ok', category: m.category, score: m.score, action: m.action, hubspot_id: m.hubspot_id || '' }; })() }}",
+        "options": {}
+      },
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        304
+      ],
+      "id": "bbb200c9-e40b-488b-b241-89b8996bb4bf"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Is Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Valid?": {
+      "main": [
+        [
+          {
+            "node": "Score Lead (Groq)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Lead (Groq)": {
+      "main": [
+        [
+          {
+            "node": "Parse Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Score": {
+      "main": [
+        [
+          {
+            "node": "HubSpot Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot Search": {
+      "main": [
+        [
+          {
+            "node": "Contact Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact Exists?": {
+      "main": [
+        [
+          {
+            "node": "HubSpot Update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HubSpot Create",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot Update": {
+      "main": [
+        [
+          {
+            "node": "Merge Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot Create": {
+      "main": [
+        [
+          {
+            "node": "Merge Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Result": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is Hot?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Google Sheet": {
+      "main": [
+        []
+      ]
+    },
+    "Is Hot?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Hot Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp Lead Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Hot Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Lead Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "NzlYSHd0iPMvwsEl",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "8a5d1c90-e251-43f0-b03e-2b95ac82b180",
+  "meta": {
+    "instanceId": "65a466bbcad8a2bbe2d200263a67078df876815094af07325d8a66e7ba56f156"
+  },
+  "nodeGroups": [],
+  "id": "Qd4SqDcR0lue99e9",
+  "tags": []
+}

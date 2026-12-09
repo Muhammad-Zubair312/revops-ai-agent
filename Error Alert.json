@@ -1,0 +1,70 @@
+{
+  "name": "Error Alert",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        208
+      ],
+      "id": "f781d6ef-263a-492f-800b-74961b7eae2e"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1189885114203505",
+        "recipientPhoneNumber": "={{ $env.ADMIN_WHATSAPP_NUMBER }}",
+        "textBody": "={{ '⚠️ Workflow failed: ' + ($json.workflow?.name || 'unknown') + '\\nNode: ' + ($json.execution?.lastNodeExecuted || 'unknown') + '\\nError: ' + ($json.execution?.error?.message || 'unknown') + '\\n' + ($json.execution?.url || '') }}",
+        "additionalFields": {}
+      },
+      "name": "WhatsApp Error Alert",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        256,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "id": "24a23992-8c54-46bc-a043-d3831602fd24",
+      "webhookId": "48bc069f-b7d4-4b8e-85a4-b92372590a2f",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "Y6gJeMb5wUKgGYER",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "49a1c997-ac70-465c-93f3-17f5002a5333",
+  "meta": {
+    "instanceId": "65a466bbcad8a2bbe2d200263a67078df876815094af07325d8a66e7ba56f156"
+  },
+  "nodeGroups": [],
+  "id": "NzlYSHd0iPMvwsEl",
+  "tags": []
+}

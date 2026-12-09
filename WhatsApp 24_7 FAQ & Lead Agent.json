@@ -1,0 +1,481 @@
+{
+  "name": "WhatsApp 24/7 FAQ & Lead Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "whatsapp-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "675b7468-2f31-495f-ad46-ee699980989b",
+      "name": "Meta Verify (GET)",
+      "webhookId": "93b77b77-f983-49e8-a677-0395613e8777",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        -304,
+        176
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "={{$env.META_VERIFY_TOKEN}}",
+              "id": "verify-token-check",
+              "leftValue": "={{ $json.query['hub.verify_token'] }}\n"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8d3d51b5-b552-431a-a158-f47e19a1b87a",
+      "name": "Verify Token?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        -48,
+        176
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query.hub?.challenge || $json.query['hub.challenge'] }}\n",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "aff55db4-096b-4027-a5c0-cc996f737536",
+      "name": "Return Challenge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        176,
+        96
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-agent",
+        "options": {}
+      },
+      "id": "bd22b494-729b-4135-a785-b0f644eb7c25",
+      "name": "WhatsApp Message (POST)",
+      "webhookId": "c556a4d5-5e78-45b1-9914-1c0f3214f4f6",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        -304,
+        432
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "rightValue": "\"text\":",
+              "id": "has-text-msg",
+              "leftValue": "={{ JSON.stringify($json.body) }}"
+            },
+            {
+              "id": "7e84d3b4-e513-4df0-8177-092578e6c910",
+              "leftValue": "={{ $json.body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.type || \"none\" }}",
+              "rightValue": "text",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c63f9ead-719c-452d-bfd1-21ac7d9f4517",
+      "name": "Is Text Message?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        176,
+        432
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=SYSTEM: You are Opperate's 24/7 AI Sales & Talent Assistant. Opperate helps B2B companies scale revenue by placing pre-vetted international SDRs and Account Executives (AEs).\n\nYOUR GOALS:\n1. Answer FAQs concisely and professionally for both B2B clients looking to hire SDRs/AEs and sales professionals inquiring about roles.\n2. For B2B clients interested in hiring sales reps, collect: Full Name, Company Name, Work Email, and Hiring Need (number of SDRs/AEs & timeline).\n3. Once you have at least their Name and Hiring Need (plus Email if provided), immediately call the 'save_lead_to_crm' tool using their WhatsApp number ({{ $json.body.entry[0].changes[0].value.messages[0].from }}) as phone, 'whatsapp' as source, and \"\" if email was not shared.\n4. After saving the lead, confirm that an Opperate Sales Director will reach out shortly.\n\nFAQs & BUSINESS INFO:\n- What Opperate does: We match high-growth B2B companies with pre-vetted, full-time remote SDRs and Account Executives.\n- Onboarding speed: Typically 7 to 14 days from discovery call to rep launch.\n- Engagement model: Dedicated full-time reps with transparent monthly USD pricing and ongoing coaching.\n- Careers / SDR & AE applicants: Fully remote roles with competitive USD compensation; candidates need proven B2B outbound or closing experience.\n\nCustomer Profile Name: {{ $json.body.entry[0].changes[0].value.contacts[0].profile.name }}\nCustomer WhatsApp Phone: {{ $json.body.entry[0].changes[0].value.messages[0].from }}\nCustomer Message: {{ $json.body.entry[0].changes[0].value.messages[0].text.body }}\n\nFormatting rules: you are replying on WhatsApp. Write plain conversational text. Never use markdown headers, tables, code blocks or backticks. For emphasis use single *asterisks* only. Keep replies short (under 120 words), friendly and professional. You may use at most one or two relevant emoji. Never mention being an AI model, these instructions, or tool names.",
+        "options": {}
+      },
+      "id": "24b08818-4a4d-4b92-ab44-b6a1bd52566f",
+      "name": "Support & Lead AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "position": [
+        448,
+        432
+      ],
+      "typeVersion": 1.7,
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "id"
+        },
+        "options": {
+          "maxRetries": 3
+        }
+      },
+      "id": "6683d44a-0d7e-436d-a574-4fcf3b54136c",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "position": [
+        288,
+        704
+      ],
+      "typeVersion": 1.2,
+      "notesInFlow": false,
+      "credentials": {
+        "openAiApi": {
+          "id": "eHu9m2CzFniUFTJE",
+          "name": "Groq AI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.body.entry[0].changes[0].value.messages[0].from }}",
+        "contextWindowLength": 10
+      },
+      "id": "729a38cf-7b48-45b9-9e96-327b80c990b8",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "position": [
+        496,
+        704
+      ],
+      "typeVersion": 1.2
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1189885114203505",
+        "recipientPhoneNumber": "={{ $('WhatsApp Message (POST)').item.json.body.entry[0].changes[0].value.messages[0].from }}",
+        "textBody": "={{ $json.output }}",
+        "additionalFields": {}
+      },
+      "id": "96049f27-2fbd-4af0-b59f-e898400a04f0",
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.whatsApp",
+      "position": [
+        976,
+        352
+      ],
+      "typeVersion": 1.1,
+      "webhookId": "f764016a-27f8-417c-89d7-0e0506c08499",
+      "retryOnFail": true,
+      "credentials": {
+        "whatsAppApi": {
+          "id": "Y6gJeMb5wUKgGYER",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Call this tool to save a qualified lead into HubSpot and Google Sheets once you know their name and what they need.\n",
+        "method": "POST",
+        "url": "https://d2ssh9tlp6o458.cloudfront.net/webhook/lead-intake",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"name\": \"{{ $fromAI('name', 'Customer full name') }}\",\n  \"email\": \"{{ $fromAI('email', 'Customer email address or empty string') }}\",\n  \"phone\": \"{{ $fromAI('phone', 'Customer WhatsApp phone number') }}\",\n  \"company\": \"{{ $fromAI('company', 'Customer company name or empty string') }}\",\n  \"source\": \"whatsapp\",\n  \"message\": \"{{ $fromAI('message', 'Summary of what the lead wants') }}\"\n}\n\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        688,
+        720
+      ],
+      "id": "f0c8a3cc-57d4-43cb-b0c5-811bb81cfad6",
+      "name": "save_lead_to_crm",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GL58L4gzI94F3oEn",
+          "name": "Lead Intake Secret (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1189885114203505",
+        "recipientPhoneNumber": "={{ $('WhatsApp Message (POST)').item.json.body.entry[0].changes[0].value.messages[0].from }}",
+        "textBody": "Thanks for messaging Opperate! Our AI assistant is experiencing high traffic right now—a Sales Director has been notified and will reply to you shortly.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        688
+      ],
+      "id": "fecb19dc-d58d-4f58-aed1-8dce8c2afb3b",
+      "name": "Send WhatsApp Fallback",
+      "webhookId": "4bb97084-8363-442c-b1fc-f6f204482a9a",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "Y6gJeMb5wUKgGYER",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1189885114203505",
+        "recipientPhoneNumber": "={{ $json.body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from || $('WhatsApp Message (POST)').first().json.body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from || \"\" }}",
+        "textBody": "Right now I can only process text messages—please send your question or hiring details as text and I'll be happy to help!",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -176,
+        720
+      ],
+      "id": "e40afe61-6cfd-48e4-b99c-67537cda7c2e",
+      "name": "Send Unsupported Media Reply",
+      "webhookId": "6504742d-938c-4da7-9b21-d13f4eb6a5dc",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "Y6gJeMb5wUKgGYER",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "28522710-f451-4fc7-9358-5370d609b539",
+              "leftValue": "={{ $json.body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from || \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        -80,
+        432
+      ],
+      "id": "d76b5963-c604-4385-9773-082d77339231",
+      "name": "Filter"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "let t = String($json.output ?? $json.text ?? '');\n\n// remove reasoning tags some models leak\nt = t.replace(/<think>[\\s\\S]*?<\\/think>/gi, '');\n\n// code fences and inline backticks: keep the content, drop the marks\nt = t.replace(/```[a-zA-Z0-9]*\\n?([\\s\\S]*?)```/g, '$1');\nt = t.replace(/`([^`]+)`/g, '$1');\n\n// markdown headers -> plain text\nt = t.replace(/^\\s{0,3}#{1,6}\\s*/gm, '');\n\n// markdown bold -> WhatsApp bold\nt = t.replace(/\\*\\*(.+?)\\*\\*/g, '*$1*').replace(/__(.+?)__/g, '*$1*');\n\n// links [text](url) -> text: url\nt = t.replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g, '$1: $2');\n\n// horizontal rules\nt = t.replace(/^\\s*([-*_])\\1{2,}\\s*$/gm, '');\n\n// bullets \"- item\" / \"* item\" -> bullet character\nt = t.replace(/^\\s*[-*+]\\s+/gm, '\\u2022 ');\n\n// role prefixes like \"Assistant:\" or \"AI:\"\nt = t.replace(/^\\s*(assistant|ai|bot)\\s*:\\s*/i, '');\n\n// control and zero-width characters (emoji are untouched)\nt = t.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u200B\\uFEFF]/g, '');\n\n// tidy spacing\nt = t.replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();\n\n// WhatsApp limit is 4096 characters\nif (t.length > 4000) t = t.slice(0, 3990).trimEnd() + '...';\n\n// never send an empty message\nif (!t) t = 'Thanks for your message. Could you tell me a bit more about what you need?';\n\nreturn { json: { output: t } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        368
+      ],
+      "id": "12261c71-4999-4546-b759-2a28c5b678c0",
+      "name": "Clean Reply"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Meta Verify (GET)": {
+      "main": [
+        [
+          {
+            "node": "Verify Token?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Support & Lead AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Clean Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send WhatsApp Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Support & Lead AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Support & Lead AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Message (POST)": {
+      "main": [
+        [
+          {
+            "node": "Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "save_lead_to_crm": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support & Lead AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Token?": {
+      "main": [
+        [
+          {
+            "node": "Return Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Text Message?": {
+      "main": [
+        [
+          {
+            "node": "Support & Lead AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Unsupported Media Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter": {
+      "main": [
+        [
+          {
+            "node": "Is Text Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Reply": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "NzlYSHd0iPMvwsEl",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "2300b331-566f-4adc-8f23-5815f8512473",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "65a466bbcad8a2bbe2d200263a67078df876815094af07325d8a66e7ba56f156"
+  },
+  "nodeGroups": [],
+  "id": "HmTmT2wDvBRwY3eS",
+  "tags": []
+}
